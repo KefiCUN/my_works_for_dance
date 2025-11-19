@@ -1,3 +1,105 @@
+<?php
+session_start();
+require 'config/db.php';
+
+// Защита — только залогиненные
+if (!isset($_SESSION['user_id'])) {
+    header("Location: login.php");
+    exit;
+}
+
+$message = '';
+$message_type = '';
+
+// Функция транслита (обязательно выше использования!)
+function transliterate($string) {
+    $trans = [
+        'а'=>'a','б'=>'b','в'=>'v','г'=>'g','д'=>'d','е'=>'e','ё'=>'yo','ж'=>'zh','з'=>'z','и'=>'i','й'=>'y','к'=>'k','л'=>'l','м'=>'m','н'=>'n','о'=>'o','п'=>'p','р'=>'r','с'=>'s','т'=>'t','у'=>'u','ф'=>'f','х'=>'h','ц'=>'c','ч'=>'ch','ш'=>'sh','щ'=>'sch','ы'=>'y','э'=>'e','ю'=>'yu','я'=>'ya',
+        'А'=>'A','Б'=>'B','В'=>'V','Г'=>'G','Д'=>'D','Е'=>'E','Ё'=>'Yo','Ж'=>'Zh','З'=>'Z','И'=>'I','Й'=>'Y','К'=>'K','Л'=>'L','М'=>'M','Н'=>'N','О'=>'O','П'=>'P','Р'=>'R','С'=>'S','Т'=>'T','У'=>'U','Ф'=>'F','Х'=>'H','Ц'=>'C','Ч'=>'Ch','Ш'=>'Sh','Щ'=>'Sch','Ы'=>'Y','Э'=>'E','Ю'=>'Yu','Я'=>'Ya',
+        ' '=>'-','.'=>'',','=>'','('=>'',')'=>'','\''=>'','"'=>''
+    ];
+    return strtr(mb_strtolower($string), $trans);
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        $bdc_code = trim($_POST['bdc_code']);
+        $name = trim($_POST['name']);
+        $short_name = trim($_POST['short_name'] ?? '');
+        $full_name = trim($_POST['full_name'] ?? '');
+        $description = trim($_POST['description']);
+        $city_name = trim($_POST['city']);
+        $address = trim($_POST['address']);
+        $contact_phone = trim($_POST['contact_phone'] ?? '');
+        $contact_email = trim($_POST['contact_email'] ?? '');
+        $rating = (float)($_POST['rating'] ?? 0);
+        $verification_status = $_POST['verification_status'] ?? 'pending';
+        $main_style = $_POST['main_style'] ?? '';
+        $styles = $_POST['styles'] ?? [];
+        $is_published = isset($_POST['is_published']) ? 1 : 0;
+
+        // Генерация slug
+        $slug_base = transliterate($name . '-' . $city_name);
+        $slug = preg_replace('/[^a-z0-9\-]/', '-', strtolower($slug_base));
+        $slug = preg_replace('/\-+/', '-', $slug);
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM schools WHERE slug LIKE ?");
+        $stmt->execute([$slug . '%']);
+        $count = $stmt->fetchColumn();
+        if ($count > 0) {
+            $slug .= '-' . ($count + 1);
+        }
+
+        // Город
+        $stmt = $pdo->prepare("SELECT id FROM cities WHERE name = ?");
+        $stmt->execute([$city_name]);
+        if ($row = $stmt->fetch()) {
+            $city_id = $row['id'];
+        } else {
+            $stmt = $pdo->prepare("INSERT INTO cities (name) VALUES (?)");
+            $stmt->execute([$city_name]);
+            $city_id = $pdo->lastInsertId();
+        }
+
+        // Стили
+        $styles_str = implode(', ', $styles);
+
+        // Соцсети (теперь работают!)
+        $social_links = [];
+        if (!empty($_POST['social_type'])) {
+            foreach ($_POST['social_type'] as $i => $type) {
+                if (!empty($_POST['social_url'][$i])) {
+                    $social_links[] = [
+                        'platform' => $type,
+                        'url' => $_POST['social_url'][$i],
+                        'description' => $_POST['social_description'][$i] ?? ''
+                    ];
+                }
+            }
+        }
+        $social_json = json_encode($social_links, JSON_UNESCAPED_UNICODE);
+
+        $verified = ($verification_status === 'verified') ? 1 : 0;
+
+        // Сохранение
+        $sql = "INSERT INTO schools 
+            (bdc_code, user_id, name, short_name, full_name, slug, city_id, address, phone, contact_email, description, styles, main_style, rating, verified, is_published, social_links)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([
+            $bdc_code, $_SESSION['user_id'], $name, $short_name, $full_name, $slug, $city_id, $address, $contact_phone, $contact_email,
+            $description, $styles_str, $main_style, $rating, $verified, $is_published, $social_json
+        ]);
+
+        $message = "Школа успешно добавлена!";
+        $message_type = 'success';
+
+    } catch (Exception $e) {
+        $message = "Ошибка: " . $e->getMessage();
+        $message_type = 'danger';
+    }
+}
+?>
+
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -72,9 +174,17 @@
         .btn-remove-social { background: #e74c3c; color: white; width: 40px; height: 40px; border-radius: 8px; border: none; }
         .btn-save { background: #27ae60; color: white; padding: 0.9rem 3rem; border-radius: 8px; font-size: 1.1rem; font-weight: 600; }
     </style>
+    <?php if ($message): ?>
+<div class="container mt-4">
+    <div class="alert alert-<?= $message_type ?> alert-dismissible fade show">
+        <?= htmlspecialchars($message) ?>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+</div>
+<?php endif; ?>
 </head>
 <body>
-
+<form method="POST" class="w-100">
 <div class="page-header">
     <h1>Добавить новую школу</h1>
     <a href="index.php" class="btn-back">На главную</a>
@@ -284,9 +394,9 @@
         <div class="section-body">
             <div id="social-container">
                 <div class="social-row">
-                    <div><label class="form-label">Платформа</label><select class="form-select"><option>TikTok</option><option>Instagram</option><option>ВКонтакте</option><option>Telegram</option><option>YouTube</option><option>Website</option></select></div>
-                    <div><label class="form-label">URL</label><input type="url" class="form-control" placeholder="https://..."></div>
-                    <div><label class="form-label">Описание</label><input type="text" class="form-control" placeholder="Например: Основная группа"></div>
+                    <div><label class="form-label">Платформа</label><select class="form-select" name="social_type[]"><option>TikTok</option><option>Instagram</option><option>ВКонтакте</option><option>Telegram</option><option>YouTube</option><option>Website</option></select></div>
+                    <div><label class="form-label">URL</label><input type="url" class="form-control" name="social_url[]" placeholder="https://..."></div>
+                    <div><label class="form-label">Описание</label><input type="text" class="form-control" name="social_description[]" placeholder="Например: Основная группа"></div>
                     <div><button type="button" class="btn btn-remove-social"><i class="fas fa-trash"></i></button></div>
                 </div>
             </div>
@@ -299,21 +409,31 @@
         <button type="submit" class="btn btn-save">Сохранить школу</button>
     </div>
 </div>
-
+</form>
 <script>
+// Добавление новой строки соцсетей
 document.getElementById('add-social').addEventListener('click', function() {
     const container = document.getElementById('social-container');
-    const clone = container.querySelector('.social-row').cloneNode(true);
-    clone.querySelectorAll('input').forEach(i => i.value = '');
-    clone.querySelector('select').selectedIndex = 0;
+    const template = container.querySelector('.social-row');
+    const clone = template.cloneNode(true);
+    
+    // Очищаем все поля в новой строке
+    clone.querySelectorAll('input, select').forEach(el => {
+        el.value = '';
+        if (el.tagName === 'SELECT') el.selectedIndex = 0;
+    });
+    
     container.appendChild(clone);
 });
-document.addEventListener('click', e => {
-    if (e.target.closest('.btn-remove-social') && document.querySelectorAll('.social-row').length > 1) {
-        e.target.closest('.social-row').remove();
+
+// Удаление строки (кроме первой)
+document.addEventListener('click', function(e) {
+    if (e.target.closest('.btn-remove-social')) {
+        if (document.querySelectorAll('.social-row').length > 1) {
+            e.target.closest('.social-row').remove();
+        }
     }
 });
 </script>
-
 </body>
 </html>
