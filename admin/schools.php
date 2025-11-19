@@ -8,13 +8,39 @@ if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] !== 'admin') {
     exit;
 }
 
-// Получаем список школ
-$schools_stmt = $pdo->query("
+// Параметры фильтрации и поиска
+$search = $_GET['search'] ?? '';
+$status_filter = $_GET['status'] ?? '';
+
+// Базовый SQL запрос
+$sql = "
     SELECT s.*, u.name as user_name 
     FROM schools s 
     LEFT JOIN users u ON s.user_id = u.id 
-    ORDER BY s.created_at DESC
-");
+    WHERE 1=1
+";
+
+$params = [];
+
+// Добавляем поиск по названию
+if (!empty($search)) {
+    $sql .= " AND s.name LIKE ?";
+    $params[] = "%$search%";
+}
+
+// Добавляем фильтр по статусу
+if ($status_filter === 'verified') {
+    $sql .= " AND s.verified = 1";
+} elseif ($status_filter === 'pending') {
+    $sql .= " AND s.verified = 0";
+}
+
+// Сортировка
+$sql .= " ORDER BY s.created_at DESC";
+
+// Подготавливаем и выполняем запрос
+$schools_stmt = $pdo->prepare($sql);
+$schools_stmt->execute($params);
 $schools = $schools_stmt->fetchAll();
 
 // Обработка действий
@@ -113,6 +139,11 @@ if (isset($_GET['action'])) {
         .action-buttons {
             min-width: 200px;
         }
+        
+        .filter-form .form-control,
+        .filter-form .form-select {
+            border-radius: 6px;
+        }
     </style>
 </head>
 <body>
@@ -189,28 +220,46 @@ if (isset($_GET['action'])) {
             <!-- Фильтры и поиск -->
             <div class="card dashboard-card mb-4">
                 <div class="card-body">
-                    <div class="row">
-                        <div class="col-md-6">
-                            <div class="input-group">
-                                <input type="text" class="form-control" placeholder="Поиск по названию школы...">
-                                <button class="btn btn-outline-primary" type="button">
-                                    <i class="fas fa-search"></i>
-                                </button>
+                    <form method="GET" class="filter-form">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="input-group">
+                                    <input type="text" 
+                                           class="form-control" 
+                                           name="search" 
+                                           placeholder="Поиск по названию школы..."
+                                           value="<?= htmlspecialchars($search) ?>">
+                                    <button class="btn btn-outline-primary" type="submit">
+                                        <i class="fas fa-search"></i>
+                                    </button>
+                                    <?php if (!empty($search)): ?>
+                                        <a href="schools.php?status=<?= htmlspecialchars($status_filter) ?>" 
+                                           class="btn btn-outline-secondary" 
+                                           title="Очистить поиск">
+                                            <i class="fas fa-times"></i>
+                                        </a>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="d-flex gap-2 justify-content-end">
+                                    <select class="form-select w-auto" name="status" onchange="this.form.submit()">
+                                        <option value="">Все статусы</option>
+                                        <option value="verified" <?= $status_filter === 'verified' ? 'selected' : '' ?>>Проверенные</option>
+                                        <option value="pending" <?= $status_filter === 'pending' ? 'selected' : '' ?>>На модерации</option>
+                                    </select>
+                                    <?php if (!empty($search) || !empty($status_filter)): ?>
+                                        <a href="schools.php" class="btn btn-outline-danger">
+                                            <i class="fas fa-times me-2"></i>Сбросить
+                                        </a>
+                                    <?php endif; ?>
+                                    <button class="btn btn-outline-secondary">
+                                        <i class="fas fa-download me-2"></i>Экспорт
+                                    </button>
+                                </div>
                             </div>
                         </div>
-                        <div class="col-md-6">
-                            <div class="d-flex gap-2 justify-content-end">
-                                <select class="form-select w-auto">
-                                    <option value="">Все статусы</option>
-                                    <option value="verified">Проверенные</option>
-                                    <option value="pending">На модерации</option>
-                                </select>
-                                <button class="btn btn-outline-secondary">
-                                    <i class="fas fa-download me-2"></i>Экспорт
-                                </button>
-                            </div>
-                        </div>
-                    </div>
+                    </form>
                 </div>
             </div>
 
@@ -219,6 +268,11 @@ if (isset($_GET['action'])) {
                 <div class="card-header bg-white">
                     <h5 class="card-title mb-0 section-title">
                         <i class="fas fa-list me-2"></i> Список школ
+                        <?php if (!empty($search) || !empty($status_filter)): ?>
+                            <small class="text-muted fs-6">
+                                (отфильтровано: <?= count($schools) ?>)
+                            </small>
+                        <?php endif; ?>
                     </h5>
                 </div>
                 <div class="card-body p-0">
@@ -241,7 +295,18 @@ if (isset($_GET['action'])) {
                                     <tr>
                                         <td colspan="8" class="text-center py-4 text-muted">
                                             <i class="fas fa-school fa-2x mb-3"></i>
-                                            <p>Нет школ для отображения</p>
+                                            <p>
+                                                <?php if (!empty($search) || !empty($status_filter)): ?>
+                                                    Школы по вашему запросу не найдены
+                                                <?php else: ?>
+                                                    Нет школ для отображения
+                                                <?php endif; ?>
+                                            </p>
+                                            <?php if (!empty($search) || !empty($status_filter)): ?>
+                                                <a href="schools.php" class="btn btn-primary btn-sm">
+                                                    Показать все школы
+                                                </a>
+                                            <?php endif; ?>
                                         </td>
                                     </tr>
                                 <?php else: ?>
@@ -286,17 +351,20 @@ if (isset($_GET['action'])) {
                                                        target="_blank">
                                                         <i class="fas fa-eye"></i>
                                                     </a>
-                                                    <a href="?action=verify&id=<?= $school['id'] ?>" 
-                                                       class="btn btn-outline-success" 
-                                                       title="Верифицировать">
-                                                        <i class="fas fa-check"></i>
-                                                    </a>
-                                                    <a href="?action=reject&id=<?= $school['id'] ?>" 
-                                                       class="btn btn-outline-warning" 
-                                                       title="Отклонить">
-                                                        <i class="fas fa-times"></i>
-                                                    </a>
-                                                    <a href="?action=delete&id=<?= $school['id'] ?>" 
+                                                    <?php if ($school['verified'] == 0): ?>
+                                                        <a href="?action=verify&id=<?= $school['id'] ?>&search=<?= urlencode($search) ?>&status=<?= urlencode($status_filter) ?>" 
+                                                           class="btn btn-outline-success" 
+                                                           title="Верифицировать">
+                                                            <i class="fas fa-check"></i>
+                                                        </a>
+                                                    <?php else: ?>
+                                                        <a href="?action=reject&id=<?= $school['id'] ?>&search=<?= urlencode($search) ?>&status=<?= urlencode($status_filter) ?>" 
+                                                           class="btn btn-outline-warning" 
+                                                           title="Отклонить">
+                                                            <i class="fas fa-times"></i>
+                                                        </a>
+                                                    <?php endif; ?>
+                                                    <a href="?action=delete&id=<?= $school['id'] ?>&search=<?= urlencode($search) ?>&status=<?= urlencode($status_filter) ?>" 
                                                        class="btn btn-outline-danger" 
                                                        title="Удалить" 
                                                        onclick="return confirm('Удалить школу?')">
@@ -353,28 +421,12 @@ if (isset($_GET['action'])) {
     document.addEventListener('DOMContentLoaded', function() {
         console.log('Страница управления школами загружена');
         
-        // Обработка поиска
-        const searchInput = document.querySelector('input[type="text"]');
-        const searchButton = document.querySelector('.btn-outline-primary');
-        
-        if (searchButton) {
-            searchButton.addEventListener('click', function() {
-                const searchTerm = searchInput.value.trim();
-                if (searchTerm) {
-                    alert('Поиск: ' + searchTerm);
-                    // Здесь можно добавить AJAX запрос для фильтрации
-                }
-            });
-        }
-        
-        // Обработка фильтра по статусу
-        const statusFilter = document.querySelector('select');
-        if (statusFilter) {
-            statusFilter.addEventListener('change', function() {
-                const status = this.value;
-                if (status) {
-                    alert('Фильтр по статусу: ' + status);
-                    // Здесь можно добавить AJAX запрос для фильтрации
+        // Авто-сабмит формы поиска при очистке
+        const searchInput = document.querySelector('input[name="search"]');
+        if (searchInput) {
+            searchInput.addEventListener('input', function() {
+                if (this.value === '') {
+                    this.form.submit();
                 }
             });
         }
