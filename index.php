@@ -1,3 +1,31 @@
+<?php
+session_start();
+require 'config/db.php';
+
+$search = trim($_GET['search'] ?? '');
+
+// Запрос всех школ с именем города
+if ($search !== '') {
+    $stmt = $pdo->prepare("
+        SELECT s.*, c.name AS city_name 
+        FROM schools s 
+        LEFT JOIN cities c ON s.city_id = c.id 
+        WHERE s.name LIKE ? OR c.name LIKE ? 
+        ORDER BY s.rating DESC
+    ");
+    $stmt->execute(["%$search%", "%$search%"]);
+} else {
+    $stmt = $pdo->query("
+        SELECT s.*, c.name AS city_name 
+        FROM schools s 
+        LEFT JOIN cities c ON s.city_id = c.id 
+        ORDER BY s.rating DESC
+    ");
+}
+
+$schools = $stmt->fetchAll();
+?>
+
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -33,10 +61,9 @@
             font-size: 1.4rem;
         }
 
-        /* УМНАЯ ШАПКА */
         header {
             transition: all 0.3s ease;
-            background: rgb(0,0,0,0.9);
+            background: rgba(0,0,0,0.9);
             backdrop-filter: blur(10px);
         }
         .navbar-search {
@@ -50,8 +77,6 @@
             visibility: visible;
             transform: translateY(0);
         }
-
-        /* Чтобы поиск в шапке был ТОЧНО КАК в hero */
         .header-search-form .input-group {
             max-width: 500px;
             margin: 0 auto;
@@ -70,20 +95,16 @@
         <div class="container py-3">
             <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
 
-                <!-- Логотип -->
                 <a href="index.php" class="d-flex align-items-center text-white text-decoration-none">
                     <i class="fas fa-dance fa-2x me-3"></i>
                     <h4 class="mb-0 fw-bold">Каталог школ танцев</h4>
                 </a>
 
-                <!-- Поиск в шапке — появляется при прокрутке -->
                 <div class="navbar-search header-search-form flex-grow-1">
                     <form method="GET" action="index.php" class="row g-3 justify-content-center">
-                        <div class="col-md-6">
+                        <div class="col-md-6 mx-auto">
                             <div class="input-group input-group-lg">
-                                <input type="text" name="search" class="form-control form-control-lg"
-                                       placeholder="Поиск по названию школы или городу..."
-                                       value="<?= isset($_GET['search']) ? htmlspecialchars($_GET['search']) : '' ?>">
+                                <input type="text" name="search" class="form-control form-control-lg" placeholder="Поиск школы или города..." value="<?= htmlspecialchars($search) ?>">
                                 <button class="btn btn-primary btn-lg" type="submit">
                                     <i class="fas fa-search"></i>
                                 </button>
@@ -92,11 +113,15 @@
                     </form>
                 </div>
 
-                <!-- Войти -->
                 <div>
-                    <a href="login.php" class="btn btn-outline-light btn-lg px-5">
-                        <i class="fas fa-sign-in-alt me-2"></i>Войти
-                    </a>
+                    <?php if (isset($_SESSION['user_id'])): ?>
+                        <a href="dashboard.php" class="btn btn-outline-light btn-lg">Личный кабинет</a>
+                        <a href="logout.php" class="btn btn-outline-danger btn-lg ms-3">Выйти</a>
+                    <?php else: ?>
+                        <a href="login.php" class="btn btn-outline-light btn-lg px-5">
+                            <i class="fas fa-sign-in-alt me-2"></i>Войти
+                        </a>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -108,14 +133,11 @@
             <h1 class="display-4 mb-4 fw-bold">Найдите идеальную школу танцев</h1>
             <p class="lead mb-5">Крупнейший каталог танцевальных школ с подробной информацией и отзывами</p>
             
-            <!-- Главное поле поиска -->
             <form method="GET" action="index.php" class="row g-3 justify-content-center">
                 <div class="col-md-6">
                     <div class="input-group input-group-lg">
-                        <input type="text" name="search" 
-                               class="form-control form-control-lg" 
-                               placeholder="Поиск по названию школы или городу..." 
-                               value="<?= isset($_GET['search']) ? htmlspecialchars($_GET['search']) : '' ?>">
+                        <input type="text" name="search" class="form-control form-control-lg" 
+                               placeholder="Поиск по названию школы или городу..." value="<?= htmlspecialchars($search) ?>">
                         <button class="btn btn-primary btn-lg" type="submit">
                             <i class="fas fa-search"></i>
                         </button>
@@ -125,59 +147,58 @@
         </div>
     </section>
 
-    <!-- Фильтры -->
-    <div class="container">
-        <div class="row mb-4">
-            <div class="col-12">
-                <div class="card shadow-sm">
-                    <div class="card-body">
-                        <h5 class="card-title mb-4">Фильтры</h5>
-                        <form class="row g-3">
-                            <div class="col-md-4">
-                                <label class="form-label">Город</label>
-                                <select class="form-select"><option>Все города</option></select>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Статус</label>
-                                <select class="form-select"><option>Все школы</option><option>Только проверенные</option></select>
-                            </div>
-                            <div class="col-md-4 d-flex align-items-end">
-                                <button type="submit" class="btn btn-primary w-100">Применить</button>
-                            </div>
-                        </form>
+    <!-- СПИСОК ШКОЛ -->
+    <div class="container my-5">
+        <div class="row g-4">
+            <?php if (empty($schools)): ?>
+                <div class="col-12">
+                    <div class="alert alert-info text-center py-5">
+                        <i class="fas fa-search fa-3x mb-3"></i>
+                        <h4>Школы не найдены</h4>
+                        <p>Попробуйте изменить запрос или добавить новую школу</p>
                     </div>
                 </div>
-            </div>
-        </div>
+            <?php else: ?>
+                <?php foreach ($schools as $school): ?>
+                    <div class="col-md-6 col-lg-4 mb-4">
+                        <div class="card school-card h-100 shadow-sm">
+                            <?php if ($school['verified']): ?>
+                                <div class="position-absolute top-0 end-0 p-2">
+                                    <span class="badge badge-verified text-white">Проверено</span>
+                                </div>
+                            <?php endif; ?>
 
-        <!-- Карточка TangoS -->
-        <div class="row justify-content-center">
-            <div class="col-md-6 col-lg-5 col-xl-4 mb-4">
-                <div class="card school-card">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-3">
-                            <h5 class="card-title mb-0">TangoS</h5>
-                            <span class="badge badge-verified text-white">Проверено</span>
-                        </div>
-                        <h6 class="text-muted mb-3">
-                            <i class="fas fa-map-marker-alt text-secondary me-2"></i>Самара
-                        </h6>
-                        <p class="card-text mb-4">
-                            Школа Аргентинского танго в Самаре.<br>
-                            Профессиональные преподаватели с многолетним опытом...
-                        </p>
-                        <div class="mb-3">
-                            <div class="rating-stars d-inline">★★★★★★★★★★</div>
-                            <div class="text-muted ms-2 d-inline">9.25 из 10</div>
+                            <div class="card-body d-flex flex-column">
+                                <div class="d-flex justify-content-between align-items-start mb-3">
+                                    <h5 class="card-title mb-0"><?= htmlspecialchars($school['name']) ?></h5>
+                                </div>
+
+                                <h6 class="text-muted mb-3">
+                                    <i class="fas fa-map-marker-alt text-secondary me-2"></i>
+                                    <?= htmlspecialchars($school['city_name'] ?? $school['city']) ?>
+                                </h6>
+
+                                <p class="card-text flex-grow-1">
+                                    <?= nl2br(htmlspecialchars(mb_substr($school['description'] ?? '', 0, 150))) ?>...
+                                </p>
+
+                                <div class="mb-3">
+                                    <div class="rating-stars d-inline">
+                                        <?= str_repeat('★', floor($school['rating'])) ?>
+                                        <?= ($school['rating'] - floor($school['rating'])) >= 0.5 ? '☆' : '' ?>
+                                        <?= str_repeat('☆', 10 - ceil($school['rating'])) ?>
+                                    </div>
+                                    <div class="text-muted ms-2 d-inline"><?= number_format($school['rating'], 2) ?> из 10</div>
+                                </div>
+
+                                <a href="school.php?id=<?= $school['id'] ?>" class="btn btn-outline-primary w-100 rounded-pill mt-auto">
+                                    <i class="fas fa-eye me-2"></i>Подробнее
+                                </a>
+                            </div>
                         </div>
                     </div>
-                    <div class="card-footer bg-transparent border-0 pt-0">
-                        <a href="#" class="btn btn-outline-primary w-100 rounded-pill">
-                            <i class="fas fa-eye me-2"></i>Подробнее
-                        </a>
-                    </div>
-                </div>
-            </div>
+                <?php endforeach; ?>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -194,7 +215,6 @@
         </div>
     </footer>
 
-    <!-- JavaScript — плавное появление поиска в шапке -->
     <script>
         const header = document.querySelector('header');
         const searchInHeader = document.querySelector('.navbar-search');
