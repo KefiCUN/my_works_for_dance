@@ -94,7 +94,7 @@
 
                 <!-- Войти -->
                 <div>
-                    <a href="#" class="btn btn-outline-light btn-lg px-5">
+                    <a href="login.php" class="btn btn-outline-light btn-lg px-5">
                         <i class="fas fa-sign-in-alt me-2"></i>Войти
                     </a>
                 </div>
